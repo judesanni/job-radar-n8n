@@ -1,0 +1,388 @@
+{
+  "name": "Job Radar - Email Alerts and Remote Boards",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 30,
+              "unit": "minutes"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "newer_than:2d {from:(linkedin.com) from:(indeed.com)}",
+          "readStatus": "both"
+        },
+        "options": {
+          "downloadAttachments": false
+        }
+      },
+      "id": "6bb87576-7970-4e77-a4f4-37917187f8d6",
+      "name": "Gmail Job Alerts",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        208,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const html=String($json.html||'');\nconst withLinks=html.replace(/<a[^>]+href=\"([^\"]+)\"[^>]*>/gi,' [LINK $1] ');\nconst base=String($json.text||'').length>200?String($json.text):withLinks;\nconst text=base.replace(/<style[\\s\\S]*?<\\/style>/gi,' ').replace(/<[^>]*>/g,' ').replace(/&nbsp;|&amp;/g,' ').replace(/\\s+/g,' ').trim();\nreturn {json:{email_id:String($json.id||''),subject:$json.subject||'',email_text:text.slice(0,7000)}};"
+      },
+      "id": "4742707b-97b2-40df-8403-3f74eca57039",
+      "name": "Prepare Alert Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Extract each distinct job listing from this LinkedIn or Indeed job-alert email. Return ONLY JSON: {\"jobs\":[{\"title\",\"company\",\"location\",\"application_url\"}]}, max 8 jobs. application_url must be the [LINK ...] url nearest to that job title, copied exactly, and must point to the job itself (linkedin.com/.../jobs/view/... or indeed viewjob / rc/clk). Skip anything that is not a job. Never invent. Subject: {{ $json.subject }} Body: {{ $json.email_text }}",
+        "batching": {
+          "batchSize": 1,
+          "delayBetweenBatches": 3000
+        }
+      },
+      "id": "ccf9eb1c-3368-4652-8725-e50a0b524633",
+      "name": "Extract Alert Listings with Groq",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        688,
+        208
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-20b",
+        "options": {
+          "maxTokensToSample": 3000,
+          "temperature": 0.1
+        }
+      },
+      "id": "d0cea1b2-207a-4074-9331-a0d9ce3d09bf",
+      "name": "Groq GPT-OSS 20B",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        688,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const emails=$('Prepare Alert Email').all();const out=[];\n$input.all().forEach((it,i)=>{const s=(emails[i]&&emails[i].json)||{};let p={};try{const t=String(it.json.text||'');const m=t.replace(/```json|```/g,'').match(/\\{[\\s\\S]*\\}/);p=JSON.parse(m?m[0]:'{}');}catch(e){}\nconst jobs=Array.isArray(p.jobs)?p.jobs:[];\njobs.forEach((j,k)=>{let u=String(j.application_url||'');let url='';\nconst li=u.match(/linkedin\\.com\\/(?:comm\\/)?jobs\\/view\\/(?:[^\\/?]*-)?(\\d{6,})/);const jk=u.match(/[?&]jk=([a-z0-9]+)/i);\nif(li)url='https://www.linkedin.com/jobs/view/'+li[1];else if(jk)url='https://www.indeed.com/viewjob?jk='+jk[1];\nif(!url||!j.title)return;\nout.push({json:{source:'Gmail Job Alert',source_record_id:s.email_id+':'+k,canonical_url:url,application_url:url,title:String(j.title),company:String(j.company||''),location:String(j.location||''),posted_at:'',captured_at:new Date().toISOString(),status:'Discovered',job_text:JSON.stringify({title:j.title,company:j.company||'',location:j.location||'',note:'From a LinkedIn or Indeed alert email. Full description not available.'})}});});});\nreturn out;"
+      },
+      "id": "2da7f69e-02d6-45b4-b6da-82a5dad291f7",
+      "name": "Parse Alert Listings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "2WKKtv3JSbdoINiw"
+        },
+        "returnAll": true
+      },
+      "id": "c0cb82d1-a795-4d73-827a-35861ce5538d",
+      "name": "Load Existing Jobs",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1168,
+        352
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 2
+            }
+          ]
+        }
+      },
+      "id": "a1efad89-29f9-48e1-b7ac-38eeb08d688d",
+      "name": "Remote Boards Every 2 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        208,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const re=/design|creative|brand|marketing|revenue|revops|growth|seo|wordpress|webflow|crm|automation|content|visual|\\bux\\b|\\bui\\b/i;\nconst strip=h=>String(h||'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\\s+/g,' ').trim();\nconst get=async(url,json)=>{try{return await this.helpers.httpRequest({method:'GET',url:url,timeout:12000,json:!!json,headers:{'User-Agent':'Mozilla/5.0 (compatible; JobRadar/1.0)'}});}catch(e){return null;}};\nconst out=[];const now=Date.now();const maxAge=14*86400000;\nconst add=(source,id,url,title,company,loc,posted,desc)=>{if(!url||!title||!re.test(title))return;const t=posted?Date.parse(posted):NaN;if(!isNaN(t)&&now-t>maxAge)return;out.push({json:{source:source,source_record_id:String(id||url),canonical_url:url,application_url:url,title:title,company:company||'',location:loc||'',posted_at:isNaN(t)?'':new Date(t).toISOString(),captured_at:new Date().toISOString(),status:'Discovered',job_text:JSON.stringify({title:title,company:company,allowed_regions:loc,remote:true,description:strip(desc).slice(0,2500)})}});};\nfor(const cat of ['design','marketing']){const r=await get('https://remotive.com/api/remote-jobs?category='+cat+'&limit=40',true);for(const j of ((r&&r.jobs)||[]))add('Remotive',j.id,j.url,j.title,j.company_name,j.candidate_required_location,j.publication_date,j.description);}\n{const r=await get('https://jobicy.com/api/v2/remote-jobs?count=50',true);for(const j of ((r&&r.jobs)||[])){const g=Array.isArray(j.jobGeo)?j.jobGeo.join(', '):String(j.jobGeo||'');add('Jobicy',j.id,j.url,j.jobTitle,j.companyName,g,j.pubDate,j.jobDescription||j.jobExcerpt);}}\n{const r=await get('https://www.workingnomads.com/api/exposed_jobs/',true);for(const j of (Array.isArray(r)?r:[]))add('Working Nomads',j.url,j.url,j.title,j.company_name,j.location,j.pub_date,j.description);}\n{const r=await get('https://himalayas.app/jobs/api?limit=50',true);for(const j of ((r&&r.jobs)||[])){const loc=Array.isArray(j.locationRestrictions)?j.locationRestrictions.join(', '):'Worldwide';add('Himalayas',j.guid||j.applicationLink,j.applicationLink||j.guid,j.title,j.companyName,loc,j.pubDate,j.description||j.excerpt);}}\nfor(const feed of ['remote-design-jobs','remote-marketing-jobs']){const x=await get('https://weworkremotely.com/categories/'+feed+'.rss',false);const items=String(x||'').split('<item>').slice(1);for(const it of items){const tag=n=>{const a=it.indexOf('<'+n+'>');if(a<0)return '';const b=it.indexOf('</'+n+'>',a);return it.slice(a+n.length+2,b).replace(/<!\\[CDATA\\[|\\]\\]>/g,'').trim();};const t=tag('title');const parts=t.split(': ');add('We Work Remotely',tag('guid')||tag('link'),tag('link'),parts.length>1?parts.slice(1).join(': '):t,parts.length>1?parts[0]:'',tag('region'),tag('pubDate'),tag('description'));}}\nreturn out.slice(0,150);"
+      },
+      "id": "cd6339b8-2e52-4ba8-9d76-345d44f1d89c",
+      "name": "Fetch Remote Boards",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        496
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "ea5745e4-bf68-45b4-b659-91e7babb959c",
+      "name": "Manual Run Remote Boards",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        208,
+        656
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const known=new Set($input.all().map(i=>String(i.json.canonical_url||'').trim()).filter(Boolean));\nlet cands=[];for(const n of ['Parse Alert Listings','Fetch Remote Boards']){try{cands=cands.concat($(n).all());}catch(e){}}\nconst seen=new Set();const out=[];for(const c of cands){const u=String(c.json.canonical_url||'').trim();if(!u||known.has(u)||seen.has(u))continue;seen.add(u);out.push({json:c.json});}\nreturn out.slice(0,200);"
+      },
+      "id": "77286f4c-48a2-40bf-bf2c-6c7e7b92059b",
+      "name": "Keep Only New Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1408,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "2WKKtv3JSbdoINiw"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "source": "={{ $json.source }}",
+            "source_record_id": "={{ $json.source_record_id }}",
+            "canonical_url": "={{ $json.canonical_url }}",
+            "application_url": "={{ $json.application_url }}",
+            "title": "={{ $json.title }}",
+            "company": "={{ $json.company }}",
+            "location": "={{ $json.location }}",
+            "posted_at": "={{ $json.posted_at || null }}",
+            "captured_at": "={{ $json.captured_at }}",
+            "status": "={{ $json.status }}",
+            "job_text": "={{ $json.job_text }}"
+          },
+          "schema": [
+            {
+              "id": "source",
+              "displayName": "source",
+              "type": "string"
+            },
+            {
+              "id": "source_record_id",
+              "displayName": "source_record_id",
+              "type": "string"
+            },
+            {
+              "id": "canonical_url",
+              "displayName": "canonical_url",
+              "type": "string"
+            },
+            {
+              "id": "application_url",
+              "displayName": "application_url",
+              "type": "string"
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "type": "string"
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "type": "string"
+            },
+            {
+              "id": "location",
+              "displayName": "location",
+              "type": "string"
+            },
+            {
+              "id": "posted_at",
+              "displayName": "posted_at",
+              "type": "date"
+            },
+            {
+              "id": "captured_at",
+              "displayName": "captured_at",
+              "type": "date"
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string"
+            },
+            {
+              "id": "job_text",
+              "displayName": "job_text",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8ef4738f-a2c8-48eb-a95f-861596d617c5",
+      "name": "Save New Jobs",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1648,
+        352
+      ]
+    }
+  ],
+  "connections": {
+    "Gmail Job Alerts": {
+      "main": [
+        [
+          {
+            "node": "Prepare Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Alert Email": {
+      "main": [
+        [
+          {
+            "node": "Extract Alert Listings with Groq",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Alert Listings with Groq": {
+      "main": [
+        [
+          {
+            "node": "Parse Alert Listings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq GPT-OSS 20B": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Extract Alert Listings with Groq",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Alert Listings": {
+      "main": [
+        [
+          {
+            "node": "Load Existing Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Existing Jobs": {
+      "main": [
+        [
+          {
+            "node": "Keep Only New Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remote Boards Every 2 Hours": {
+      "main": [
+        [
+          {
+            "node": "Fetch Remote Boards",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Remote Boards": {
+      "main": [
+        [
+          {
+            "node": "Load Existing Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Run Remote Boards": {
+      "main": [
+        [
+          {
+            "node": "Fetch Remote Boards",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep Only New Jobs": {
+      "main": [
+        [
+          {
+            "node": "Save New Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "nodeGroups": []
+}

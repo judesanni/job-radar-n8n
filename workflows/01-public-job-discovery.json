@@ -1,0 +1,1726 @@
+{
+  "name": "Job Radar - Public Job Discovery",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 3
+            }
+          ]
+        }
+      },
+      "id": "8178bdfa-e151-476b-ae52-49451d369137",
+      "name": "Job Poll Every 3 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        208,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://www.arbeitnow.com/api/job-board-api",
+        "options": {}
+      },
+      "id": "8c798a10-3643-48ce-b247-0b265bee8abb",
+      "name": "Fetch Public Job Feed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        256
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b=$input.first().json;const jobs=Array.isArray(b.data)?b.data:[];const re=/design|creative|brand|marketing|revenue|revops|growth|seo|wordpress|webflow|crm|automation|content/i;return jobs.filter(j=>re.test(j.title||'')&&j.url).map(j=>{const desc=String(j.description||'').replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim();const ts=typeof j.created_at==='number'?new Date(j.created_at*1000).toISOString():(j.created_at||'');return {json:{source:'Arbeitnow',source_record_id:String(j.slug||j.url),canonical_url:j.url,application_url:j.url,title:j.title||'',company:j.company_name||'',location:j.location||'',employment_type:(j.job_types||[]).join(', '),salary:'',posted_at:ts,captured_at:new Date().toISOString(),source_attribution:'Arbeitnow',job_text:JSON.stringify({title:j.title,company:j.company_name,location:j.location,remote:!!j.remote,description:desc.slice(0,1100)})}}});"
+      },
+      "id": "ee70ce9b-8360-4abc-8031-25b9983f6fa0",
+      "name": "Normalize Relevant Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1104,
+        256
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'Score this job for a Nigeria-based candidate: 9+ years in brand/graphic design and web design (WordPress, Elementor, HTML/CSS, SEO), plus hands-on marketing automation (n8n, Zoho CRM and Zoho Flow), with experience across product and visual design. Return ONLY valid JSON: {\"category\",\"eligibility\",\"relevance_score\",\"evidence_fit_score\",\"reason\",\"specific_hook\",\"application_email\"}. category: Design/Web | Marketing Operations | Revenue Operations | Other. eligibility: Worldwide remote | Region restricted | Timezone restricted | On-site/Hybrid | Unclear. Use Unclear when the text does not state who may apply. Never assume remote includes Nigeria. Scores are integers 0-100. specific_hook: a short exact phrase from the job text, max 12 words, or empty. application_email: include only an explicit employer/recruiter application email address shown in the job listing itself; never infer or guess one, and exclude notification-service addresses. reason: max 25 words. Job: ' + $json.job_text }}",
+        "batching": {
+          "batchSize": 1,
+          "delayBetweenBatches": 1500
+        }
+      },
+      "id": "1abf17f2-0115-4a72-9e01-2f8eb1674ca9",
+      "name": "Groq Job Fit and Eligibility",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        4240,
+        992
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-20b",
+        "options": {
+          "maxTokensToSample": 1200,
+          "temperature": 0.1
+        }
+      },
+      "id": "aa86b5da-4e01-43f7-9029-75483d7013ca",
+      "name": "Groq GPT-OSS 20B",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        4312,
+        1224
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const src=$('Filter New Jobs').all();\nconst out=[];\n$input.all().forEach((it,i)=>{\n  const j=src[i]&&src[i].json;\n  if(!j)return;\n  const t=String(it.json.text||'');\n  if(!t)return;\n  let a;\n  try{\n    const m=t.replace(/```json|```/g,'').match(/\\{[\\s\\S]*\\}/);\n    a=JSON.parse(m?m[0]:t);\n  }catch(e){return;}\n  out.push({json:{\n    ...j,\n    category:a.category||'Other',\n    eligibility:a.eligibility||'Unclear',\n    relevance_score:Number(a.relevance_score||0),\n    evidence_fit_score:Number(a.evidence_fit_score||0),\n    application_email:String(a.application_email||'').trim(),\n    specific_hook:String(a.specific_hook||''),\n    reason:a.reason||'',\n    status:'New'\n  }});\n});\nreturn out;"
+      },
+      "id": "3ba71ebe-b86b-4cd4-aa41-166525407589",
+      "name": "Prepare Deduplicated Record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4592,
+        1104
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "2WKKtv3JSbdoINiw"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "canonical_url",
+              "keyValue": "={{ $json.canonical_url }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "source": "={{ $json.source }}",
+            "source_record_id": "={{ $json.source_record_id }}",
+            "canonical_url": "={{ $json.canonical_url }}",
+            "title": "={{ $json.title }}",
+            "company": "={{ $json.company }}",
+            "location": "={{ $json.location }}",
+            "employment_type": "={{ $json.employment_type }}",
+            "salary": "={{ $json.salary }}",
+            "posted_at": "={{ $json.posted_at }}",
+            "category": "={{ $json.category }}",
+            "eligibility": "={{ $json.eligibility }}",
+            "relevance_score": "={{ $json.relevance_score }}",
+            "evidence_fit_score": "={{ $json.evidence_fit_score }}",
+            "status": "={{ $json.status }}",
+            "captured_at": "={{ $json.captured_at }}",
+            "job_text": "={{ $json.job_text }}",
+            "source_attribution": "={{ $json.source_attribution }}",
+            "seniority": "={{ $json.seniority }}",
+            "application_url": "={{ $json.application_url || $json.canonical_url }}",
+            "outreach_eligible": "={{ $json.outreach_eligible }}",
+            "timezone_overlap": "={{ $json.timezone_overlap }}",
+            "specific_hook": "={{ $json.specific_hook }}"
+          },
+          "schema": [
+            {
+              "id": "source",
+              "displayName": "source",
+              "type": "string"
+            },
+            {
+              "id": "source_record_id",
+              "displayName": "source_record_id",
+              "type": "string"
+            },
+            {
+              "id": "canonical_url",
+              "displayName": "canonical_url",
+              "type": "string"
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "type": "string"
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "type": "string"
+            },
+            {
+              "id": "location",
+              "displayName": "location",
+              "type": "string"
+            },
+            {
+              "id": "employment_type",
+              "displayName": "employment_type",
+              "type": "string"
+            },
+            {
+              "id": "salary",
+              "displayName": "salary",
+              "type": "string"
+            },
+            {
+              "id": "posted_at",
+              "displayName": "posted_at",
+              "type": "date"
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "type": "string"
+            },
+            {
+              "id": "eligibility",
+              "displayName": "eligibility",
+              "type": "string"
+            },
+            {
+              "id": "relevance_score",
+              "displayName": "relevance_score",
+              "type": "number"
+            },
+            {
+              "id": "evidence_fit_score",
+              "displayName": "evidence_fit_score",
+              "type": "number"
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string"
+            },
+            {
+              "id": "captured_at",
+              "displayName": "captured_at",
+              "type": "date"
+            },
+            {
+              "id": "job_text",
+              "displayName": "job_text",
+              "type": "string"
+            },
+            {
+              "id": "source_attribution",
+              "displayName": "source_attribution",
+              "type": "string"
+            },
+            {
+              "id": "seniority",
+              "displayName": "seniority",
+              "type": "string"
+            },
+            {
+              "id": "application_url",
+              "displayName": "application_url",
+              "type": "string"
+            },
+            {
+              "id": "outreach_eligible",
+              "displayName": "outreach_eligible",
+              "type": "boolean"
+            },
+            {
+              "id": "timezone_overlap",
+              "displayName": "timezone_overlap",
+              "type": "string"
+            },
+            {
+              "id": "specific_hook",
+              "displayName": "specific_hook",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "eeaae92e-b8a6-4955-917b-f190fb10580c",
+      "name": "Upsert Job Radar Record",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        4816,
+        1072
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "7905249f-4346-4f49-be71-d8f6c6628866",
+      "name": "Merge All Job Sources",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1328,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.relevance_score }}",
+              "operator": {
+                "operation": "gte",
+                "type": "number"
+              },
+              "rightValue": 65
+            },
+            {
+              "leftValue": "={{ $json.eligibility }}",
+              "operator": {
+                "operation": "notEquals",
+                "type": "string"
+              },
+              "rightValue": "Region restricted"
+            },
+            {
+              "leftValue": "={{ $json.eligibility }}",
+              "operator": {
+                "operation": "notEquals",
+                "type": "string"
+              },
+              "rightValue": "On-site/Hybrid"
+            },
+            {
+              "leftValue": "={{ $json.eligibility }}",
+              "operator": {
+                "operation": "notEquals",
+                "type": "string"
+              },
+              "rightValue": "Timezone restricted"
+            }
+          ],
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          }
+        },
+        "options": {}
+      },
+      "id": "b31d3be8-3600-414b-b92a-5bfd9f1ad505",
+      "name": "High Priority Job?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        4816,
+        1264
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "dqlT6kGAtDPipdRt"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "setting_key",
+              "keyValue": "telegram_chat_id"
+            }
+          ]
+        },
+        "limit": 1
+      },
+      "id": "4c7595ff-bb58-4a4d-b2f7-ea6f2f2bb4dd",
+      "name": "Load Telegram Chat ID",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        5040,
+        1264
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.setting_value }}",
+        "text": "={{ \"New job match (\" + $(\"High Priority Job?\").item.json.relevance_score + \"/100)\\n\" + $(\"High Priority Job?\").item.json.title + \" | \" + $(\"High Priority Job?\").item.json.company + \"\\nLocation: \" + $(\"High Priority Job?\").item.json.location + \"\\nNigeria eligibility: \" + $(\"High Priority Job?\").item.json.eligibility + \"\\n\" + $(\"High Priority Job?\").item.json.canonical_url }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "5ec82169-c49d-44d2-9369-821a3e52ce7b",
+      "name": "Send Job Alert to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        5264,
+        1264
+      ],
+      "webhookId": "0c279dfa-232c-49e6-9d33-140cb232c4a0",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "2WKKtv3JSbdoINiw"
+        },
+        "limit": 2500,
+        "orderBy": true,
+        "orderByColumn": "captured_at"
+      },
+      "id": "eae1ca7a-658e-47e6-92d9-9415271e19cb",
+      "name": "Load Known Jobs",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3792,
+        1104
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const known=new Set($input.all().map(i=>String(i.json.canonical_url||'').trim()).filter(Boolean));\nconst all=$('Merge Jobgether Marketing').all().map(i=>i.json);\nconst seen=new Set();\nconst bySource={};\nfor(const j of all){\n  if(!j.canonical_url||known.has(j.canonical_url)||seen.has(j.canonical_url))continue;\n  seen.add(j.canonical_url);\n  (bySource[j.source]=bySource[j.source]||[]).push(j);\n}\nconst out=[];\nconst lists=Object.values(bySource);\nlet i=0;\nwhile(out.length<25&&lists.some(l=>i<l.length)){\n  for(const l of lists){\n    if(i<l.length&&out.length<25)out.push({json:l[i]});\n  }\n  i++;\n}\nreturn out;"
+      },
+      "id": "0c3a59a4-caba-4b0c-bbb1-715b698e22d6",
+      "name": "Filter New Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4016,
+        1104
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://jobicy.com/api/v2/remote-jobs?count=50",
+        "options": {}
+      },
+      "id": "281b6fb6-5cb5-4c81-9a54-c1949ea5d2b4",
+      "name": "Fetch Jobicy Remote Jobs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1552,
+        448
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b=$input.first().json;const jobs=Array.isArray(b.jobs)?b.jobs:[];const re=/design|creative|brand|marketing|revenue|revops|growth|seo|wordpress|webflow|crm|automation|content/i;const clean=h=>String(h||'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&').replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim();return jobs.filter(j=>re.test(j.jobTitle||'')&&j.url).map(j=>{const geo=Array.isArray(j.jobGeo)?j.jobGeo.join(', '):String(j.jobGeo||'');const type=Array.isArray(j.jobType)?j.jobType.join(', '):String(j.jobType||'');const d=j.pubDate?new Date(j.pubDate):null;return {json:{source:'Jobicy',source_record_id:String(j.id||j.url),canonical_url:j.url,application_url:j.url,title:j.jobTitle||'',company:j.companyName||'',location:geo,employment_type:type,salary:'',posted_at:d&&!isNaN(d.getTime())?d.toISOString():'',captured_at:new Date().toISOString(),source_attribution:'Jobicy',job_text:JSON.stringify({title:j.jobTitle,company:j.companyName,remote:true,allowed_regions:geo,description:clean(j.jobDescription||j.jobExcerpt).slice(0,1100)})}}});"
+      },
+      "id": "dd32e4b7-f886-4e67-9bb7-dbc378a4cd92",
+      "name": "Normalize Jobicy Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1776,
+        448
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "https://jobgether.com/api/v1/jobs?keyword=design&sort=date&page=1&limit=25",
+        "options": {}
+      },
+      "id": "671ec9d4-8690-4795-9818-0df20b0efabc",
+      "name": "Fetch Jobgether Design",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1776,
+        640
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b=$input.first().json;const jobs=Array.isArray(b.jobs)?b.jobs:[];const strip=h=>String(h||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\\s+/g,' ').trim();return jobs.map(j=>({json:{source:'Jobgether',source_record_id:String(j.id||j.url),canonical_url:j.url||'',application_url:j.url||'',title:j.title||'',company:j.company||'',location:j.location||'',employment_type:j.contractType||'',salary:j.salaryRange||'',posted_at:j.postedAt||'',captured_at:new Date().toISOString(),source_attribution:'Jobgether',job_text:JSON.stringify({title:j.title,company:j.company,location:j.location,remote:j.remote,experience:j.experience,description:strip(j.description||j.summary||'').slice(0,1100)})}})).filter(x=>x.json.canonical_url);"
+      },
+      "id": "1d2c56b6-2ed1-465d-9090-177badc6d3c0",
+      "name": "Normalize Jobgether Design",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        640
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "https://remotive.com/api/remote-jobs",
+        "options": {}
+      },
+      "id": "9acf88a8-68d9-4b82-99a6-7be4d008b03c",
+      "name": "Fetch Remotive",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2000,
+        832
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b=$input.first().json;const jobs=Array.isArray(b.jobs)?b.jobs:[];const strip=h=>String(h||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\\s+/g,' ').trim();return jobs.map(j=>({json:{source:'Remotive',source_record_id:String(j.id||j.url),canonical_url:j.url||'',application_url:j.url||'',title:j.title||'',company:j.company_name||'',location:j.candidate_required_location||'',employment_type:j.job_type||'',salary:j.salary||'',posted_at:j.publication_date||'',captured_at:new Date().toISOString(),source_attribution:'Remotive',job_text:JSON.stringify({title:j.title,company:j.company_name,location:j.candidate_required_location,category:j.category,description:strip(j.description||'').slice(0,1100)})}})).filter(x=>x.json.canonical_url);"
+      },
+      "id": "8eedc901-216a-4def-a95b-7e4e21684926",
+      "name": "Normalize Remotive",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2224,
+        832
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "https://remoteok.com/api",
+        "options": {}
+      },
+      "id": "fe6e68b1-67b6-43a5-817a-7fba0b2d2ccf",
+      "name": "Fetch RemoteOK",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2224,
+        1024
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw=$input.first().json;const jobs=Array.isArray(raw)?raw.slice(1,41):[];const strip=h=>String(h||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\\s+/g,' ').trim();return jobs.map(j=>{const url=j.url||('https://remoteok.com/remote-jobs/'+(j.slug||j.id||''));return {json:{source:'Remote OK',source_record_id:String(j.id||url),canonical_url:url,application_url:j.apply_url||url,title:j.position||'',company:j.company||'',location:j.location||'',employment_type:'',salary:j.salary_min&&j.salary_max?String(j.salary_min)+'-'+String(j.salary_max)+' USD':'',posted_at:j.date||'',captured_at:new Date().toISOString(),source_attribution:'Remote OK',job_text:JSON.stringify({title:j.position,company:j.company,location:j.location,tags:j.tags,description:strip(j.description||'').slice(0,1100)})}}}).filter(x=>x.json.canonical_url&&x.json.title);"
+      },
+      "id": "d3eeeca1-b8c2-497b-9d5c-827f805f2ae6",
+      "name": "Normalize RemoteOK",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2448,
+        1024
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "https://weworkremotely.com/remote-jobs.rss",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "71352999-ddcf-4226-bf64-4000f4254547",
+      "name": "Fetch We Work Remotely RSS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2448,
+        1216
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const xml=String($input.first().json.data||$input.first().json.body||$input.first().json||'');const strip=h=>String(h||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\\s+/g,' ').trim();const blocks=xml.match(/<item[\\s\\S]*?<\\/item>/gi)||[];const tag=(s,n)=>{const m=s.match(new RegExp('<'+n+'[^>]*>([\\\\s\\\\S]*?)<\\\\/'+n+'>','i'));return m?m[1].replace(/<!\\[CDATA\\[|\\]\\]>/g,'').trim():''};return blocks.map(x=>{const url=tag(x,'link');const rawTitle=strip(tag(x,'title'));const parts=rawTitle.match(/^(.+?):\\s*(.+)$/);const company=parts?parts[1]:strip(tag(x,'company'));const title=parts?parts[2]:rawTitle;const desc=strip(tag(x,'description'));return {json:{source:'We Work Remotely',source_record_id:tag(x,'guid')||url,canonical_url:url,application_url:url,title,company,location:strip(tag(x,'region')),employment_type:'',salary:'',posted_at:tag(x,'pubDate'),captured_at:new Date().toISOString(),source_attribution:'We Work Remotely',job_text:JSON.stringify({title,company,description:desc.slice(0,1100)})}}}).filter(x=>x.json.canonical_url);"
+      },
+      "id": "e2712644-0093-4d5c-a5a3-9bfe01456247",
+      "name": "Normalize We Work Remotely RSS",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2672,
+        1216
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "https://himalayas.app/jobs/api?limit=20",
+        "options": {}
+      },
+      "id": "3903f1a7-df0b-4265-97c2-c1ea2096da2d",
+      "name": "Fetch Himalayas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2672,
+        1408
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b=$input.first().json;const jobs=Array.isArray(b.jobs)?b.jobs:Array.isArray(b.data)?b.data:[];const strip=h=>String(h||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\\s+/g,' ').trim();return jobs.map(j=>{const url=j.applicationLink||j.url||j.jobUrl||'';const desc=strip(j.description||j.descriptionHtml||'');return {json:{source:'Himalayas',source_record_id:String(j.guid||j.id||url),canonical_url:url,application_url:url,title:j.title||'',company:j.companyName||j.company||'',location:Array.isArray(j.location)?j.location.join(', '):(j.location||j.locationRestrictions||''),employment_type:j.employmentType||'',salary:j.salary||'',posted_at:j.pubDate||j.publishedAt||j.createdAt||'',captured_at:new Date().toISOString(),source_attribution:'Himalayas',job_text:JSON.stringify({title:j.title,company:j.companyName||j.company,location:j.location,seniority:j.seniority,description:desc.slice(0,1100)})}}}).filter(x=>x.json.canonical_url);"
+      },
+      "id": "e200257a-7884-434e-97f4-b01b840c3967",
+      "name": "Normalize Himalayas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2896,
+        1408
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "https://www.workingnomads.com/api/exposed_jobs/",
+        "options": {}
+      },
+      "id": "1dd49098-ee6e-4f4c-8918-c0800cf8de49",
+      "name": "Fetch Working Nomads",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2896,
+        1600
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b=$input.first().json;const jobs=Array.isArray(b)?b:Array.isArray(b.jobs)?b.jobs:[];const strip=h=>String(h||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\\s+/g,' ').trim();return jobs.map(j=>{const url=j.url||j.job_url||'';const desc=strip(j.description||'');return {json:{source:'Working Nomads',source_record_id:String(j.id||url),canonical_url:url,application_url:url,title:j.title||'',company:j.company_name||j.company||'',location:j.location||'',employment_type:j.job_type||'',salary:j.salary||'',posted_at:j.pub_date||j.pubDate||'',captured_at:new Date().toISOString(),source_attribution:'Working Nomads',job_text:JSON.stringify({title:j.title,company:j.company_name||j.company,location:j.location,category:j.category_name,tags:j.tags,description:desc.slice(0,1100)})}}}).filter(x=>x.json.canonical_url);"
+      },
+      "id": "a9015517-361c-45fe-acab-a78a99209395",
+      "name": "Normalize Working Nomads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        1600
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {},
+      "id": "70417c05-4435-4bb6-be29-8f3738db328c",
+      "name": "Merge ATS Lever",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1552,
+        256
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "97fedf75-c974-4603-9159-1cbc5b3fc4de",
+      "name": "Merge ATS Ashby",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1776,
+        256
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "a6f9f61b-fc40-40f7-8e37-645608c20457",
+      "name": "Merge Jobicy",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2000,
+        432
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "9a256dc3-3dce-4736-ba7b-55864f7748b3",
+      "name": "Merge Jobgether",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2224,
+        528
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "f48b8384-ff90-4352-b0ba-627f69f1367f",
+      "name": "Merge Remotive",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2448,
+        624
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "0bcd0f0d-6e06-41b2-a235-9142c5f04c3c",
+      "name": "Merge RemoteOK",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2672,
+        720
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "187ca01b-4df6-4e8e-aae4-20721cfe05d3",
+      "name": "Merge WWR",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2896,
+        816
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "f505ed4c-a0f8-4870-a70f-838deecd0fa7",
+      "name": "Merge Himalayas",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3120,
+        912
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "f9cbb082-ae56-45b8-93cc-7410adfa5915",
+      "name": "Merge Working Nomads",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3344,
+        1008
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "dvKvVUDzLiGRBvAM"
+        },
+        "returnAll": true
+      },
+      "id": "f529c17e-ebb0-4955-89d1-2e95d4324d88",
+      "name": "Load ATS Watchlist",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        432,
+        2208
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().filter(i=>(i.json.active===true||String(i.json.active).toLowerCase()==='true')&&String(i.json.ats_type||'').toLowerCase()==='greenhouse'&&i.json.board_slug).map(i=>({json:i.json}));"
+      },
+      "id": "594a0557-239f-4206-a626-b6e4f46dd5b6",
+      "name": "Select Greenhouse Boards",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        1936
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const active=$input.all().filter(i=>(i.json.active===true||String(i.json.active).toLowerCase()==='true')&&String(i.json.ats_type||'').toLowerCase()==='lever'&&i.json.board_slug);\nreturn active.length?active.map(i=>({json:i.json})):[{json:{ats_type:'lever',board_slug:'__no_active_board__',company:'',_empty_source_branch:true}}];"
+      },
+      "id": "60e34c38-006c-4fd1-ba30-cce58ec70e4d",
+      "name": "Select Lever Boards",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        2128
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().filter(i=>(i.json.active===true||String(i.json.active).toLowerCase()==='true')&&String(i.json.ats_type||'').toLowerCase()==='ashby'&&i.json.board_slug).map(i=>({json:i.json}));"
+      },
+      "id": "19fffda3-8151-41d3-bfe3-6699fd095205",
+      "name": "Select Ashby Boards",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1104,
+        2320
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://boards-api.greenhouse.io/v1/boards/' + $json.board_slug + '/jobs?content=false' }}",
+        "options": {}
+      },
+      "id": "6d0e2422-3264-4a11-9606-c1ec25837311",
+      "name": "Fetch Greenhouse Watchlist",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        1936
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://api.lever.co/v0/postings/' + $json.board_slug + '?mode=json' }}",
+        "options": {}
+      },
+      "id": "20d45382-0d5a-479a-8162-b51020a04d52",
+      "name": "Fetch Lever Watchlist",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1104,
+        2128
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://api.ashbyhq.com/posting-api/job-board/' + $json.board_slug + '?includeCompensation=false' }}",
+        "options": {}
+      },
+      "id": "9e5a7c70-80a1-400f-8fb1-da1cf355f78c",
+      "name": "Fetch Ashby Watchlist",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1328,
+        2320
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows=$('Select Greenhouse Boards').all();\nconst role=/design|creative|brand|product|ux|ui|visual|marketing|growth|revenue|revops|seo|wordpress|web|automation|content/i;\nconst clean=h=>String(h||'').replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim();\nconst out=[];\n$input.all().forEach((it,i)=>{\n  const r=rows[i]?.json||{};\n  const jobs=Array.isArray(it.json.jobs)?it.json.jobs:[];\n  const matches=jobs.filter(j=>j.absolute_url&&role.test(String(j.title||''))).slice(0,50);\n  for(const j of matches){\n    const location=j.location?.name||'';\n    out.push({json:{\n      source:'Greenhouse',\n      source_record_id:String(j.id||j.absolute_url),\n      canonical_url:j.absolute_url,\n      application_url:j.absolute_url,\n      title:j.title||'',\n      company:r.company||'',\n      location,\n      employment_type:'',\n      salary:'',\n      posted_at:j.first_published||j.updated_at||'',\n      captured_at:new Date().toISOString(),\n      source_attribution:'Company ATS',\n      job_text:JSON.stringify({\n        title:j.title,\n        company:r.company,\n        location,\n        board_role_keywords:r.role_keywords||'',\n        description:clean(j.content||'').slice(0,700)\n      })\n    }});\n  }\n});\nreturn out;"
+      },
+      "id": "f8937d5a-bc66-4419-bc02-9f825d9afaba",
+      "name": "Normalize Greenhouse Watchlist",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1104,
+        1936
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows=$('Select Lever Boards').all();\nconst clean=h=>String(h||'').replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim();\nconst out=[];\n$input.all().forEach((it,i)=>{\n  const r=rows[i]?.json||{};\n  const jobs=Array.isArray(it.json)?it.json:Array.isArray(it.json.data)?it.json.data:[];\n  for(const j of jobs){\n    const url=j.hostedUrl||j.applyUrl;\n    if(!url)continue;\n    out.push({json:{\n      source:'Lever',source_record_id:String(j.id||url),canonical_url:url,application_url:j.applyUrl||url,\n      title:j.text||'',company:r.company||'',location:j.categories?.location||j.country||'',\n      employment_type:j.categories?.commitment||'',salary:'',\n      posted_at:j.createdAt?new Date(j.createdAt).toISOString():'',\n      captured_at:new Date().toISOString(),source_attribution:'Company ATS',\n      job_text:JSON.stringify({title:j.text,company:r.company,location:j.categories?.location||j.country,\n        workplaceType:j.workplaceType,description:clean(j.descriptionPlain||'').slice(0,1100)})\n    }});\n  }\n});\nreturn out.length?out:[{json:{_empty_source_branch:'Lever'}}];"
+      },
+      "id": "c1d4dd57-b0ea-4f3a-81d7-78e336a9a606",
+      "name": "Normalize Lever Watchlist",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1328,
+        2128
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows=$('Select Ashby Boards').all();const clean=h=>String(h||'').replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim();const out=[];$input.all().forEach((it,i)=>{const r=rows[i]?.json||{};const jobs=Array.isArray(it.json.jobs)?it.json.jobs:[];for(const j of jobs){const url=j.jobUrl||j.applyUrl;if(!url)continue;out.push({json:{source:'Ashby',source_record_id:String(j.id||url),canonical_url:url,application_url:j.applyUrl||url,title:j.title||'',company:r.company||'',location:j.location||'',employment_type:j.employmentType||'',salary:j.compensation?.compensationTierSummary||'',posted_at:j.publishedAt||'',captured_at:new Date().toISOString(),source_attribution:'Company ATS',job_text:JSON.stringify({title:j.title,company:r.company,location:j.location,workplaceType:j.workplaceType,isRemote:j.isRemote,description:clean(j.descriptionPlain||'').slice(0,1100)})}});}});return out;"
+      },
+      "id": "835bc4e8-930e-4060-9346-94a7a5c13aa8",
+      "name": "Normalize Ashby Watchlist",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1552,
+        2320
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "https://jobgether.com/api/v1/jobs?keyword=marketing&sort=date&page=1&limit=25",
+        "options": {}
+      },
+      "id": "391fa2c9-65c9-4026-b084-4b7ee22236ce",
+      "name": "Fetch Jobgether Marketing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3120,
+        1792
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b=$input.first().json;const jobs=Array.isArray(b.jobs)?b.jobs:[];const clean=h=>String(h||'').replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim();return jobs.map(j=>({json:{source:'Jobgether',source_record_id:String(j.id||j.url),canonical_url:j.url||'',application_url:j.url||'',title:j.title||'',company:j.company||'',location:j.location||'',employment_type:j.contractType||'',salary:j.salaryRange||'',posted_at:j.postedAt||'',captured_at:new Date().toISOString(),source_attribution:'Jobgether',job_text:JSON.stringify({title:j.title,company:j.company,location:j.location,remote:j.remote,experience:j.experience,description:clean(j.description||j.summary||'').slice(0,1100)})}})).filter(x=>x.json.canonical_url);"
+      },
+      "id": "5782d432-6760-4fe5-8f31-89b0adabef25",
+      "name": "Normalize Jobgether Marketing",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3344,
+        1792
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {},
+      "id": "64ef29ae-b201-4504-bb4f-e0c9e96a4664",
+      "name": "Merge Jobgether Marketing",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3568,
+        1104
+      ]
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 15,
+              "unit": "minutes"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "newer_than:7d {from:linkedin.com from:indeed.com}",
+          "readStatus": "both"
+        },
+        "options": {
+          "downloadAttachments": false
+        }
+      },
+      "id": "1414945d-ccb6-453b-bb5a-24a134c26a1f",
+      "name": "Gmail LinkedIn and Indeed Alerts",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        3792,
+        1488
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const body=String($json.text||$json.snippet||String($json.html||'').replace(/<[^>]*>/g,' ')||'').replace(/\\\\s+/g,' ');return {json:{source_record_id:String($json.id||$json.threadId||''),email_subject:$json.subject||'',email_text:body.slice(0,7000)}};"
+      },
+      "id": "71d25c6d-6112-4d4d-93ee-ffe026792b30",
+      "name": "Prepare Job Alert Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4016,
+        1488
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'Extract distinct job listings from this LinkedIn or Indeed alert email. Return ONLY JSON: {\"jobs\":[{\"title\",\"company\",\"location\",\"employment_type\",\"salary\",\"posted_at\",\"application_url\",\"category\",\"eligibility\",\"relevance_score\",\"evidence_fit_score\",\"specific_hook\",\"application_email\"}]}. Max 8 jobs. Candidate: Nigeria-based, 9+ years in brand/graphic design and web design (WordPress, SEO), plus marketing automation (n8n, Zoho). eligibility: Worldwide remote | Region restricted | Timezone restricted | On-site/Hybrid | Unclear. Never assume remote includes Nigeria. Use only explicit contact email in the actual job listing, never the LinkedIn/Indeed notification sender or platform address; do not invent missing fields. Scores 0-100 integers. specific_hook: exact short phrase from listing, or empty. Subject: ' + $json.email_subject + ' Body: ' + $json.email_text }}",
+        "batching": {
+          "batchSize": 1,
+          "delayBetweenBatches": 3000
+        }
+      },
+      "id": "d6eef9a0-1d11-4dff-939c-be07ea971454",
+      "name": "Extract and Score Alert Listings",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        4240,
+        1488
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const emails=$('Prepare Job Alert Email').all();\nconst out=[];\n$input.all().forEach((it,i)=>{\n  const s=(emails[i]&&emails[i].json)||{};\n  let p={};\n  try{\n    const t=String(it.json.text||'');\n    const m=t.replace(/```json|```/g,'').match(/\\{[\\s\\S]*\\}/);\n    p=JSON.parse(m?m[0]:'{}');\n  }catch(e){}\n  const jobs=Array.isArray(p.jobs)?p.jobs:[];\n  jobs.forEach((j,k)=>{\n    const url=j.application_url||j.url;\n    if(!j.title||!url)return;\n    const d=j.posted_at?new Date(j.posted_at):null;\n    out.push({json:{\n      source:'Gmail Job Alert',\n      source_record_id:String(s.source_record_id||'')+':'+k,\n      canonical_url:url,\n      application_url:url,\n      title:j.title,\n      company:j.company||'',\n      location:j.location||'',\n      employment_type:j.employment_type||'',\n      salary:j.salary||'',\n      posted_at:d&&!isNaN(d.getTime())?d.toISOString():'',\n      category:j.category||'Other',\n      eligibility:j.eligibility||'Unclear',\n      relevance_score:Number(j.relevance_score||0),\n      evidence_fit_score:Number(j.evidence_fit_score||0),\n      application_email:String(j.application_email||'').trim(),\n      specific_hook:String(j.specific_hook||''),\n      status:'New',\n      captured_at:new Date().toISOString()\n    }});\n  });\n});\nreturn out;"
+      },
+      "id": "73dd5cb4-d27b-42a4-9d2a-abf2f3e2e3d7",
+      "name": "Normalize Gmail Job Listings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4592,
+        1488
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const out=[];\nconst seen=new Set();\nfor (const item of $input.all()) {\n  const j=item.json||{};\n  const email=String(j.application_email||j.contact_email||'').trim();\n  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) continue;\n  if (!j.title || !j.company || Number(j.relevance_score||0)<65) continue;\n  const eligibility=String(j.eligibility||'Unclear');\n  if (['Region restricted','On-site/Hybrid','Timezone restricted'].includes(eligibility)) continue;\n  const key=email.toLowerCase()+'|'+String(j.canonical_url||j.title);\n  if (seen.has(key)) continue;\n  seen.add(key);\n  const title=String(j.title).trim();\n  const company=String(j.company).trim();\n  const hook=String(j.specific_hook||'').trim();\n  const relevance=hook\n    ? 'The role’s focus on '+hook+' is particularly relevant to the work I do.'\n    : 'I would bring a balance of strong visual execution, strategic thinking and practical delivery.';\n  const body=[\n    'Hello Hiring Team,',\n    '',\n    'I’m reaching out to apply for the '+title+' role at '+company+'.',\n    '',\n    'I bring 9+ years of experience across brand identity, graphic design, digital campaigns and web design, alongside hands-on experience with WordPress, SEO and workflow automation. '+relevance,\n    '',\n    'Selected work:',\n    'Behance: https://www.behance.net/sannijude',\n    'LinkedIn: https://www.linkedin.com/in/sanni-jude/',\n    '',\n    'I would be glad to share my CV and discuss how I can contribute.',\n    '',\n    'Regards,',\n    'Jude Sanni',\n    '+2349067808122',\n    'judesannijs@gmail.com',\n    '',\n    '[Before sending: attach your latest CV and confirm the recipient and role details.]'\n  ].join('\\n');\n  out.push({json:{send_to:email,draft_subject:'Application for '+title+' | Jude Sanni',draft_message:body,canonical_url:j.canonical_url,title,company}});\n}\nreturn out;"
+      },
+      "id": "e4388e07-c575-4016-a546-f6d5343d0f28",
+      "name": "Prepare Application Email Draft",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4816,
+        1456
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $json.draft_subject }}",
+        "message": "={{ $json.draft_message }}",
+        "options": {
+          "sendTo": "={{ $json.send_to }}"
+        }
+      },
+      "id": "ae867a6b-1b52-4181-adc8-d286f69b3748",
+      "name": "Create Application Email Draft",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        5040,
+        1456
+      ],
+      "webhookId": "51d43b16-0b4f-426e-923d-2648cdf54424"
+    }
+  ],
+  "connections": {
+    "Fetch Public Job Feed": {
+      "main": [
+        [
+          {
+            "node": "Normalize Relevant Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Job Fit and Eligibility": {
+      "main": [
+        [
+          {
+            "node": "Prepare Deduplicated Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Deduplicated Record": {
+      "main": [
+        [
+          {
+            "node": "Upsert Job Radar Record",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "High Priority Job?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Prepare Application Email Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Relevant Jobs": {
+      "main": [
+        [
+          {
+            "node": "Merge All Job Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High Priority Job?": {
+      "main": [
+        [
+          {
+            "node": "Load Telegram Chat ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Telegram Chat ID": {
+      "main": [
+        [
+          {
+            "node": "Send Job Alert to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Known Jobs": {
+      "main": [
+        [
+          {
+            "node": "Filter New Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter New Jobs": {
+      "main": [
+        [
+          {
+            "node": "Groq Job Fit and Eligibility",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Jobicy Remote Jobs": {
+      "main": [
+        [
+          {
+            "node": "Normalize Jobicy Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq GPT-OSS 20B": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Groq Job Fit and Eligibility",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Extract and Score Alert Listings",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Jobgether Design": {
+      "main": [
+        [
+          {
+            "node": "Normalize Jobgether Design",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Remotive": {
+      "main": [
+        [
+          {
+            "node": "Normalize Remotive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch RemoteOK": {
+      "main": [
+        [
+          {
+            "node": "Normalize RemoteOK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch We Work Remotely RSS": {
+      "main": [
+        [
+          {
+            "node": "Normalize We Work Remotely RSS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Himalayas": {
+      "main": [
+        [
+          {
+            "node": "Normalize Himalayas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Working Nomads": {
+      "main": [
+        [
+          {
+            "node": "Normalize Working Nomads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge All Job Sources": {
+      "main": [
+        [
+          {
+            "node": "Merge ATS Lever",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge ATS Lever": {
+      "main": [
+        [
+          {
+            "node": "Merge ATS Ashby",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge ATS Ashby": {
+      "main": [
+        [
+          {
+            "node": "Merge Jobicy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Jobicy": {
+      "main": [
+        [
+          {
+            "node": "Merge Jobgether",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Jobgether": {
+      "main": [
+        [
+          {
+            "node": "Merge Remotive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Remotive": {
+      "main": [
+        [
+          {
+            "node": "Merge RemoteOK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge RemoteOK": {
+      "main": [
+        [
+          {
+            "node": "Merge WWR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge WWR": {
+      "main": [
+        [
+          {
+            "node": "Merge Himalayas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Himalayas": {
+      "main": [
+        [
+          {
+            "node": "Merge Working Nomads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Jobicy Jobs": {
+      "main": [
+        [
+          {
+            "node": "Merge Jobicy",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Normalize Jobgether Design": {
+      "main": [
+        [
+          {
+            "node": "Merge Jobgether",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Normalize Remotive": {
+      "main": [
+        [
+          {
+            "node": "Merge Remotive",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Normalize RemoteOK": {
+      "main": [
+        [
+          {
+            "node": "Merge RemoteOK",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Normalize We Work Remotely RSS": {
+      "main": [
+        [
+          {
+            "node": "Merge WWR",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Normalize Himalayas": {
+      "main": [
+        [
+          {
+            "node": "Merge Himalayas",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Normalize Working Nomads": {
+      "main": [
+        [
+          {
+            "node": "Merge Working Nomads",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Load ATS Watchlist": {
+      "main": [
+        [
+          {
+            "node": "Select Greenhouse Boards",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Select Lever Boards",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Select Ashby Boards",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Greenhouse Boards": {
+      "main": [
+        [
+          {
+            "node": "Fetch Greenhouse Watchlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Lever Boards": {
+      "main": [
+        [
+          {
+            "node": "Fetch Lever Watchlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Ashby Boards": {
+      "main": [
+        [
+          {
+            "node": "Fetch Ashby Watchlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Greenhouse Watchlist": {
+      "main": [
+        [
+          {
+            "node": "Normalize Greenhouse Watchlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Lever Watchlist": {
+      "main": [
+        [
+          {
+            "node": "Normalize Lever Watchlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Ashby Watchlist": {
+      "main": [
+        [
+          {
+            "node": "Normalize Ashby Watchlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Greenhouse Watchlist": {
+      "main": [
+        [
+          {
+            "node": "Merge All Job Sources",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Normalize Lever Watchlist": {
+      "main": [
+        [
+          {
+            "node": "Merge ATS Lever",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Normalize Ashby Watchlist": {
+      "main": [
+        [
+          {
+            "node": "Merge ATS Ashby",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Fetch Jobgether Marketing": {
+      "main": [
+        [
+          {
+            "node": "Normalize Jobgether Marketing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Working Nomads": {
+      "main": [
+        [
+          {
+            "node": "Merge Jobgether Marketing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Jobgether Marketing": {
+      "main": [
+        [
+          {
+            "node": "Merge Jobgether Marketing",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Jobgether Marketing": {
+      "main": [
+        [
+          {
+            "node": "Load Known Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Job Poll Every 3 Hours": {
+      "main": [
+        [
+          {
+            "node": "Fetch Public Job Feed",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Jobicy Remote Jobs",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Jobgether Design",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Remotive",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch RemoteOK",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch We Work Remotely RSS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Himalayas",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Working Nomads",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Load ATS Watchlist",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Jobgether Marketing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail LinkedIn and Indeed Alerts": {
+      "main": [
+        [
+          {
+            "node": "Prepare Job Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Job Alert Email": {
+      "main": [
+        [
+          {
+            "node": "Extract and Score Alert Listings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract and Score Alert Listings": {
+      "main": [
+        [
+          {
+            "node": "Normalize Gmail Job Listings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Gmail Job Listings": {
+      "main": [
+        [
+          {
+            "node": "Upsert Job Radar Record",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "High Priority Job?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Prepare Application Email Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Application Email Draft": {
+      "main": [
+        [
+          {
+            "node": "Create Application Email Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "timezone": "Africa/Lagos",
+    "saveExecutionProgress": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "nodeGroups": []
+}

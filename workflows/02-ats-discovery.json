@@ -1,0 +1,386 @@
+{
+  "name": "Job Radar - Discovery",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "10cbfce7-802d-430f-83cb-f693b9fa7161",
+      "name": "Manual Discovery Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        224,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "2WKKtv3JSbdoINiw"
+        },
+        "returnAll": true
+      },
+      "id": "9e422415-de75-4db9-be4a-21756fff4352",
+      "name": "Load Existing Jobs",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "id": "fd62e5fa-0fff-4617-804e-1b2a0fe5aaf4",
+      "name": "Discover Every Hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        224,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "dvKvVUDzLiGRBvAM"
+        },
+        "returnAll": true
+      },
+      "id": "109d2be9-7764-4261-93eb-6e686c213ad5",
+      "name": "Load ATS Watchlist",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const t0=Date.now();const rows=$input.all().map(i=>i.json).filter(r=>r.board_slug&&r.ats_type).filter(r=>!(r.active===false&&r.probe_status&&r.probe_status!=='Pending'&&r.last_tested_at&&(Date.now()-Date.parse(r.last_tested_at))<7*86400000)).sort((a,b)=>(Date.parse(a.last_tested_at)||0)-(Date.parse(b.last_tested_at)||0));const re=/design|creative|brand|marketing|revenue|revops|growth|seo|wordpress|webflow|crm|automation|content|visual|\\bux\\b|\\bui\\b/i;const out=[];for(const r of rows){if(Date.now()-t0>38000||out.length>=10)break;const s=encodeURIComponent(String(r.board_slug).trim());const type=String(r.ats_type).toLowerCase();let url='';if(type==='greenhouse')url='https://boards-api.greenhouse.io/v1/boards/'+s+'/jobs?content=true';else if(type==='lever')url='https://api.lever.co/v0/postings/'+s+'?mode=json';else if(type==='ashby')url='https://api.ashbyhq.com/posting-api/job-board/'+s;else if(type==='workable')url='https://apply.workable.com/api/v1/widget/accounts/'+s+'?details=true';else if(type==='recruitee')url='https://'+s+'.recruitee.com/api/offers/';else continue;let b=null;try{b=await this.helpers.httpRequest({method:'GET',url:url,timeout:12000,json:true});}catch(e){b=null;}let jobs=[];if(b){if(Array.isArray(b))jobs=b;else if(type==='greenhouse'||type==='ashby')jobs=b.jobs||[];else if(type==='workable')jobs=b.results||b.jobs||[];else if(type==='recruitee')jobs=b.offers||[];}const total=jobs.length;const keep=[];for(const j of jobs){const title=j.title||j.text||j.name||'';if(!re.test(title))continue;const desc=String(j.content||j.descriptionPlain||j.description||j.descriptionHtml||'');keep.push({...j,content:desc.slice(0,6000),descriptionPlain:undefined,descriptionHtml:undefined,description:undefined});}out.push({json:{company:r.company,ats_type:r.ats_type,board_slug:r.board_slug,active:total>0,probe_status:total>0?'Active':'No jobs or invalid slug',last_job_count:total,last_tested_at:new Date().toISOString(),jobs:keep}});b=null;jobs=null;}return out;"
+      },
+      "id": "ba7640f4-66cf-4983-81d5-9872043446d4",
+      "name": "Summarize Board Probe",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "dvKvVUDzLiGRBvAM"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "board_slug",
+              "keyValue": "={{ $json.board_slug }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "company": "={{ $json.company }}",
+            "ats_type": "={{ $json.ats_type }}",
+            "board_slug": "={{ $json.board_slug }}",
+            "active": "={{ $json.active }}",
+            "probe_status": "={{ $json.probe_status }}",
+            "last_job_count": "={{ $json.last_job_count }}",
+            "last_tested_at": "={{ $json.last_tested_at }}"
+          },
+          "schema": [
+            {
+              "id": "company",
+              "displayName": "company",
+              "type": "string"
+            },
+            {
+              "id": "ats_type",
+              "displayName": "ats_type",
+              "type": "string"
+            },
+            {
+              "id": "board_slug",
+              "displayName": "board_slug",
+              "type": "string"
+            },
+            {
+              "id": "active",
+              "displayName": "active",
+              "type": "boolean"
+            },
+            {
+              "id": "probe_status",
+              "displayName": "probe_status",
+              "type": "string"
+            },
+            {
+              "id": "last_job_count",
+              "displayName": "last_job_count",
+              "type": "number"
+            },
+            {
+              "id": "last_tested_at",
+              "displayName": "last_tested_at",
+              "type": "date"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "78515caa-32fd-4435-ad77-f7779e7c74da",
+      "name": "Activate Only Working Boards",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const re=/design|creative|brand|marketing|revenue|revops|growth|seo|wordpress|webflow|crm|automation|content|visual|\\bux\\b|\\bui\\b|marketing ops|growth ops/i;const summaries=$('Summarize Board Probe').all().map(x=>x.json);const known=new Set($('Load Existing Jobs').all().map(x=>String(x.json.canonical_url||'').trim()).filter(Boolean));const seen=new Set();const out=[];for(const b of summaries){if(!b.active)continue;for(const j of (b.jobs||[])){const url=j.absolute_url||j.hostedUrl||j.applyUrl||j.jobUrl||j.url;if(!url||known.has(url)||seen.has(url))continue;const title=j.title||j.text||j.name||'';if(!re.test(title))continue;const posted=j.first_published||j.updated_at||j.createdAt||j.publishedAt||j.published_at||j.created_at||'';const iso=posted?(typeof posted==='number'?new Date(posted).toISOString():(isNaN(Date.parse(posted))?'':new Date(posted).toISOString())):'';if(iso&&(Date.now()-Date.parse(iso))>21*86400000)continue;seen.add(url);const desc=String(j.content||j.descriptionPlain||j.description||j.descriptionHtml||j.jobDescription||'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim();out.push({json:{source:b.ats_type.toUpperCase(),source_record_id:String(j.id||url),canonical_url:url,application_url:j.applyUrl||j.apply_url||url,title,company:b.company,location:j.location?.name||j.categories?.location||j.location||j.country||'',employment_type:j.employmentType||j.categories?.commitment||j.type||'',salary:j.compensation?.compensationTierSummary||j.salaryRange||'',posted_at:iso||null,captured_at:new Date().toISOString(),source_attribution:'Company public ATS board',job_text:JSON.stringify({title,company:b.company,location:j.location?.name||j.categories?.location||j.location||'',description:desc.slice(0,2500)})}});if(out.length>=150)break;}if(out.length>=150)break;}return out;"
+      },
+      "id": "26040e43-ab3a-4018-b1cb-d1b695033889",
+      "name": "Expand And Deduplicate ATS Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "2WKKtv3JSbdoINiw"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "canonical_url",
+              "keyValue": "={{ $json.canonical_url }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "source": "={{ $json.source }}",
+            "source_record_id": "={{ $json.source_record_id }}",
+            "canonical_url": "={{ $json.canonical_url }}",
+            "application_url": "={{ $json.application_url }}",
+            "title": "={{ $json.title }}",
+            "company": "={{ $json.company }}",
+            "location": "={{ $json.location }}",
+            "employment_type": "={{ $json.employment_type }}",
+            "salary": "={{ $json.salary }}",
+            "posted_at": "={{ $json.posted_at }}",
+            "captured_at": "={{ $json.captured_at }}",
+            "source_attribution": "={{ $json.source_attribution }}",
+            "job_text": "={{ $json.job_text }}",
+            "status": "Discovered"
+          },
+          "schema": [
+            {
+              "id": "source",
+              "displayName": "source",
+              "type": "string"
+            },
+            {
+              "id": "source_record_id",
+              "displayName": "source_record_id",
+              "type": "string"
+            },
+            {
+              "id": "canonical_url",
+              "displayName": "canonical_url",
+              "type": "string"
+            },
+            {
+              "id": "application_url",
+              "displayName": "application_url",
+              "type": "string"
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "type": "string"
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "type": "string"
+            },
+            {
+              "id": "location",
+              "displayName": "location",
+              "type": "string"
+            },
+            {
+              "id": "employment_type",
+              "displayName": "employment_type",
+              "type": "string"
+            },
+            {
+              "id": "salary",
+              "displayName": "salary",
+              "type": "string"
+            },
+            {
+              "id": "posted_at",
+              "displayName": "posted_at",
+              "type": "date"
+            },
+            {
+              "id": "captured_at",
+              "displayName": "captured_at",
+              "type": "date"
+            },
+            {
+              "id": "source_attribution",
+              "displayName": "source_attribution",
+              "type": "string"
+            },
+            {
+              "id": "job_text",
+              "displayName": "job_text",
+              "type": "string"
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5bfb4d91-80f4-49fb-adf6-7c594e0ba91d",
+      "name": "Save New ATS Jobs",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2160,
+        400
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Discovery Test": {
+      "main": [
+        [
+          {
+            "node": "Load Existing Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Existing Jobs": {
+      "main": [
+        [
+          {
+            "node": "Load ATS Watchlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Board Probe": {
+      "main": [
+        [
+          {
+            "node": "Activate Only Working Boards",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expand And Deduplicate ATS Jobs": {
+      "main": [
+        [
+          {
+            "node": "Save New ATS Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Activate Only Working Boards": {
+      "main": [
+        [
+          {
+            "node": "Expand And Deduplicate ATS Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load ATS Watchlist": {
+      "main": [
+        [
+          {
+            "node": "Summarize Board Probe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Discover Every Hour": {
+      "main": [
+        [
+          {
+            "node": "Load Existing Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "timezone": "Africa/Lagos",
+    "saveExecutionProgress": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "executionTimeout": 180
+  },
+  "nodeGroups": []
+}

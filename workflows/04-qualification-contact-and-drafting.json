@@ -1,0 +1,983 @@
+{
+  "name": "Outreach 1 - Qualify, Find Contact, Draft",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 2
+            }
+          ]
+        }
+      },
+      "id": "0b1ff43f-a80e-4d5f-9af7-0deb2209231b",
+      "name": "Every 2 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        208,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "dqlT6kGAtDPipdRt"
+        },
+        "returnAll": true
+      },
+      "id": "39f9e85c-8faa-4c3f-a4de-fbd5573a8bc2",
+      "name": "Load Settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        400
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {},
+      "id": "3f52afd2-8e48-4025-9344-50665b932e3a",
+      "name": "Manual Run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        208,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7O1BRbiQWzeCCRKb"
+        },
+        "returnAll": true
+      },
+      "id": "84051d93-e61b-4e45-bdaa-fd79cc68e340",
+      "name": "Load Outreach History",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        688,
+        400
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "hYT9gFkJ9NKRANhY"
+        },
+        "returnAll": true
+      },
+      "id": "e8508f63-fe9a-4357-8e3c-c9b2afe65075",
+      "name": "Load Suppression",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        928,
+        400
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "2WKKtv3JSbdoINiw"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "keyValue": "Discovered"
+            }
+          ]
+        },
+        "limit": 30
+      },
+      "id": "320fcfc7-1872-4881-a14d-d8395b7c62c6",
+      "name": "Load Discovered Jobs",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1168,
+        400
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const S={};for(const r of $('Load Settings').all()){if(r.json.setting_key)S[r.json.setting_key]=r.json.setting_value;}\nconst cap=Math.min(Number(S.llm_classification_cap_per_run||12),12);\nconst cutoff=Date.now()-Number(S.outreach_company_cooldown_days||30)*86400000;\nconst recent=new Set($('Load Outreach History').all().map(x=>x.json).filter(h=>h.company&&h.created_at&&new Date(h.created_at).getTime()>cutoff).map(h=>String(h.company).toLowerCase()));\nconst out=[];const seen=new Set();\nfor(const i of $input.all()){const j=i.json;if(!j.canonical_url||!j.title)continue;const c=String(j.company||'').toLowerCase();if(recent.has(c)||seen.has(c))continue;seen.add(c);out.push({json:j});if(out.length>=cap)break;}\nreturn out;"
+      },
+      "id": "ed5fc682-995d-498e-80a7-9c2433d4a48c",
+      "name": "Pick Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1408,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'Classify this job for Jude: remote-ready brand, graphic and web designer with 9+ years (WordPress, Elementor, Framer, SEO), AI-assisted creative production, plus marketing automation (n8n, Zoho CRM and Zoho Flow, HubSpot). Return ONLY JSON: {\"category\",\"eligibility\",\"relevance_score\",\"seniority\",\"outreach_eligible\",\"specific_hook\",\"timezone_overlap\"}. category: Design/Web | Marketing Operations | Other. eligibility: Worldwide remote | Region restricted | Timezone restricted | On-site/Hybrid | Unclear. A company location is NOT a hiring restriction; use Region restricted only when the text says candidates must live in or be authorised to work in specific places. relevance_score: integer 0-100 for fit. seniority: Junior | Mid | Senior | Lead | Executive. outreach_eligible: true if category is not Other, relevance_score is 60 or more, eligibility is not On-site/Hybrid, and seniority is Mid, Senior or Lead. specific_hook: one short phrase (max 14 words) copied or closely paraphrased from the job text that can open a friendly email, or empty string. timezone_overlap: short note. Job: ' + $json.job_text }}",
+        "batching": {
+          "batchSize": 1,
+          "delayBetweenBatches": 3000
+        }
+      },
+      "id": "2d830cb0-0f7a-4363-93a0-075ac48ef33f",
+      "name": "Classify Job with Groq",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1648,
+        400
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-20b",
+        "options": {
+          "maxTokensToSample": 3000,
+          "temperature": 0.1
+        }
+      },
+      "id": "8aced112-b054-45bc-9c1a-368d88590ef0",
+      "name": "Groq GPT-OSS 20B",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        1648,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const src=$('Pick Jobs').all();const out=[];\n$input.all().forEach((it,i)=>{const j=src[i]&&src[i].json;if(!j)return;const t=String(it.json.text||'');let a;try{const m=t.replace(/```json|```/g,'').match(/\\{[\\s\\S]*\\}/);a=JSON.parse(m?m[0]:t);}catch(e){return;}\nconst rel=Number(a.relevance_score||0);const elig=String(a.eligibility||'Unclear');const jt=String(j.job_text||'').toLowerCase();const english=(jt.match(/\\b(the|and|with|for|you|our|will|to|of)\\b/g)||[]).length>=12;const ok=(a.outreach_eligible===true||a.outreach_eligible==='true')&&rel>=60&&!/On-site/i.test(elig)&&english;\nout.push({json:{canonical_url:j.canonical_url,category:a.category||'Other',eligibility:elig,relevance_score:rel,seniority:a.seniority||'',outreach_eligible:ok,specific_hook:String(a.specific_hook||'').slice(0,160),timezone_overlap:String(a.timezone_overlap||'').slice(0,120),status:ok?'Scored':'Rejected'}});});\nreturn out;"
+      },
+      "id": "34803953-184b-4cce-a0c3-4b5569e1dd65",
+      "name": "Parse Classification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1888,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "2WKKtv3JSbdoINiw"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "canonical_url",
+              "keyValue": "={{ $json.canonical_url }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "category": "={{ $json.category }}",
+            "eligibility": "={{ $json.eligibility }}",
+            "relevance_score": "={{ $json.relevance_score }}",
+            "seniority": "={{ $json.seniority }}",
+            "outreach_eligible": "={{ $json.outreach_eligible }}",
+            "specific_hook": "={{ $json.specific_hook }}",
+            "timezone_overlap": "={{ $json.timezone_overlap }}",
+            "status": "={{ $json.status }}"
+          },
+          "schema": [
+            {
+              "id": "category",
+              "displayName": "category",
+              "type": "string"
+            },
+            {
+              "id": "eligibility",
+              "displayName": "eligibility",
+              "type": "string"
+            },
+            {
+              "id": "relevance_score",
+              "displayName": "relevance_score",
+              "type": "number"
+            },
+            {
+              "id": "seniority",
+              "displayName": "seniority",
+              "type": "string"
+            },
+            {
+              "id": "outreach_eligible",
+              "displayName": "outreach_eligible",
+              "type": "boolean"
+            },
+            {
+              "id": "specific_hook",
+              "displayName": "specific_hook",
+              "type": "string"
+            },
+            {
+              "id": "timezone_overlap",
+              "displayName": "timezone_overlap",
+              "type": "string"
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2eff6150-3306-4658-ad91-c3f54ded09b9",
+      "name": "Save Scored Job",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2128,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.outreach_eligible }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6063c004-1a19-45e3-8528-64d3d4b0e884",
+      "name": "Qualified for Outreach?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2368,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ATS=['greenhouse.io','lever.co','ashbyhq.com','workable.com','recruitee.com','jobgether.com','remotive.com','remoteok.com','weworkremotely.com','himalayas.app','workingnomads.com','arbeitnow.com','jobicy.com','linkedin.com','indeed.com'];\nconst items=$input.all().slice(0,6);const out=[];\nconst req=async(url,opt)=>{try{return await this.helpers.httpRequest({method:'GET',url:url,timeout:6000,headers:{'User-Agent':'Mozilla/5.0 (compatible; JobRadar/1.0)'},...(opt||{})});}catch(e){return null;}};\nconst hasMx=async(d)=>{const r=await req('https://cloudflare-dns.com/dns-query?name='+encodeURIComponent(d)+'&type=MX',{headers:{accept:'application/dns-json'},json:true});return !!(r&&Array.isArray(r.Answer)&&r.Answer.length);};\nconst strip=h=>String(h||'').replace(/<script[\\s\\S]*?<\\/script>/gi,' ').replace(/<style[\\s\\S]*?<\\/style>/gi,' ').replace(/<[^>]*>/g,' ').replace(/&nbsp;|&amp;/g,' ').replace(/[\\s]+/g,' ').trim();\nfor(const it of items){const j=it.json;const name=String(j.company||'').toLowerCase();\nconst base=name.replace(/\\b(inc|llc|ltd|gmbh|corp|company|group|limited)\\b/g,'').replace(/[^a-z0-9]/g,'');\nlet domain='';let home='';\ntry{const h=new URL(j.application_url||j.canonical_url||'').hostname.replace(/^www\\./,'');if(h&&!ATS.some(a=>h===a||h.endsWith('.'+a))){const p=h.split('.');domain=(p.length>2&&['co','com','org','net'].includes(p[p.length-2]))?p.slice(-3).join('.'):p.slice(-2).join('.');}}catch(e){}\nif(domain&&!(await hasMx(domain)))domain='';\nif(!domain&&base){for(const tld of ['com','io','co','ai','app']){const d=base+'.'+tld;if(!(await hasMx(d)))continue;const page=await req('https://'+d);if(page&&strip(page).toLowerCase().replace(/[^a-z0-9]/g,'').includes(base)){domain=d;home=page;break;}}}\nif(domain&&!home){home=(await req('https://'+domain))||(await req('https://www.'+domain))||'';}\nconst raws=[home];const texts=[strip(home)];let got=0;\nif(domain){for(const path of ['/about','/team','/about-us','/company','/contact']){if(got>=3)break;const p=await req('https://'+domain+path);if(p){raws.push(p);texts.push(strip(p));got++;}}}\nconst emails=[];for(const r of raws){const m=String(r||'').match(/[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}/gi)||[];for(const e of m){const l=e.toLowerCase();if(domain&&(l.endsWith('@'+domain)||l.endsWith('.'+domain)))emails.push(l);}}\nout.push({json:{...j,domain:domain,page_text:texts.join(' ').slice(0,4500),found_emails:[...new Set(emails)].slice(0,8)}});}\nreturn out;"
+      },
+      "id": "93da0186-f90f-4709-a0d4-d9d292cbaec8",
+      "name": "Find Company Site",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2608,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=From this company website text, list people who are founders, CEO, owners, or heads of design, marketing, brand, creative, talent, people or hiring. Return ONLY JSON: {\"people\":[{\"name\",\"title\"}]} with at most 4 people. Only include names that literally appear in the text with a title. Never invent. If none, return {\"people\":[]}. Text: {{ $json.page_text }}",
+        "batching": {
+          "batchSize": 1,
+          "delayBetweenBatches": 3000
+        }
+      },
+      "id": "e9cc0859-2814-49c0-9931-25fb42704a49",
+      "name": "Extract People with Groq",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        2848,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const S={};for(const r of $('Load Settings').all()){if(r.json.setting_key)S[r.json.setting_key]=r.json.setting_value;}\nconst key=S.qev_api_key||'';\nconst sup=new Set($('Load Suppression').all().map(x=>String(x.json.email||'').toLowerCase()).filter(Boolean));\nconst used=new Set($('Load Outreach History').all().map(x=>String(x.json.contact_email||'').toLowerCase()).filter(Boolean));\nconst ctx=$('Find Company Site').all();\nconst verify=async(email)=>{if(!key)return 'nokey';try{const r=await this.helpers.httpRequest({method:'GET',url:'https://api.quickemailverification.com/v1/verify?email='+encodeURIComponent(email)+'&apikey='+key,json:true,timeout:15000});return r.result||'unknown';}catch(e){return 'error';}};\nconst bad=/^(info|support|sales|privacy|press|billing|abuse|legal|admin|noreply|no-reply|office|contact|help|success|hello|team|hi|hey|marketing|partners|media|security|customer|service|feedback|accounts|finance|ir|investors)@/i;\nconst roleOk=/^(careers|jobs|hiring|talent|recruiting|recruitment|people|hr|work)@/i;\nconst rank=t=>/founder|ceo|owner|head|director|vp|lead|chief|talent|recruit|people|hiring|marketing|design|brand|creative/i.test(t||'')?0:1;\nconst out=[];const all=$input.all();\nfor(let i=0;i<all.length;i++){const j=(ctx[i]&&ctx[i].json)||{};let people=[];\ntry{const t=String(all[i].json.text||'');const m=t.replace(/```json|```/g,'').match(/\\{[\\s\\S]*\\}/);people=(JSON.parse(m?m[0]:'{}').people)||[];}catch(e){}\nconst dom=j.domain;const res={...j,has_contact:false,contact_email:'',contact_name:'',contact_title:'',contact_route:'',reason:''};\nif(!dom){res.reason='No company website found';out.push({json:res});continue;}\npeople=people.filter(p=>p&&p.name&&/^[A-Za-z][A-Za-z'.-]+( [A-Za-z][A-Za-z'.-]+)+$/.test(p.name)&&rank(p.title)===0);\nconst cand=[];\nfor(const e of (j.found_emails||[])){if(bad.test(e))continue;if(roleOk.test(e)){cand.push({email:e.toLowerCase(),name:'',title:'Hiring team',route:'website'});continue;}const local=e.split('@')[0].toLowerCase();const p=people.find(q=>q.name.toLowerCase().split(' ').some(n=>n.length>2&&local.includes(n)));if(p)cand.push({email:e.toLowerCase(),name:p.name,title:p.title||'',route:'website'});}\nfor(const p of people.slice(0,2)){const parts=p.name.toLowerCase().replace(/[^a-z \\-]/g,'').split(' ').filter(Boolean);const f=parts[0],l=parts[parts.length-1];for(const pat of [f+'.'+l,f,f.charAt(0)+l,f+l.charAt(0)])cand.push({email:pat+'@'+dom,name:p.name,title:p.title||'',route:'pattern'});}\nfor(const r of ['careers','jobs','hiring','talent','recruiting'])cand.push({email:r+'@'+dom,name:'',title:'Hiring team',route:'role'});\nlet tries=0;\nfor(const c of cand){if(sup.has(c.email)||used.has(c.email))continue;\nif(c.route==='website'&&!key){res.has_contact=true;Object.assign(res,{contact_email:c.email,contact_name:c.name,contact_title:c.title,contact_route:'website (unverified)'});break;}\nif(!key)continue;\nif(tries>=5)break;tries++;const v=await verify(c.email);\nif(v==='valid'){res.has_contact=true;Object.assign(res,{contact_email:c.email,contact_name:c.name,contact_title:c.title,contact_route:c.route+' (verified)'});break;}}\nif(!res.has_contact)res.reason=key?'No verified hiring contact found':'No website email found and no verification key set';\nout.push({json:res});}\nreturn out;"
+      },
+      "id": "53eac664-514a-4bee-93f4-625aec633ae2",
+      "name": "Build Contact Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3088,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.has_contact }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c28eaea3-a1f7-4515-a2b9-748ba4bb573d",
+      "name": "Contact Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3328,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Write a short cold email from Jude Sanni, a Nigeria-based remote brand and web designer with 9+ years of experience, to {{ $json.contact_name || \"the hiring team\" }} ({{ $json.contact_title }}) at {{ $json.company }} about the role \"{{ $json.title }}\". Return ONLY JSON: {\"subject\",\"body\",\"proof_point\"}. Rules: body 60 to 95 words, plain text, warm, playful, human, no corporate cliches, no em dashes, at most one exclamation mark. Start with \"Hi FIRSTNAME,\" using the contact first name, or \"Hi there,\" if there is no name. Opening hook: {{ $json.specific_hook ? \"weave in this fact from the job post naturally: \" + $json.specific_hook : \"a short warm opening and invent nothing about the company\" }}. Include exactly one proof point chosen by category ({{ $json.category }}). Design/Web: either \"rebuilt the full brand identity for a Los Angeles brand and ran campaigns that reached 146M+ impressions\" or \"led creative direction across 9 editions of a trade fair and lifted attendee engagement by over 40%\". Marketing Operations: \"built lead-routing and AI workflows in Zoho and n8n\" together with \"built reusable systems that cut production time by 35%\". Do not invent any other numbers or claims. Say I work remotely from Nigeria and am comfortable with timezone overlap. No sign-off, no links, no opt-out line (added later). End with a light invitation to chat. Subject: max 8 words, human, mentions the role or company, no clickbait.",
+        "batching": {
+          "batchSize": 1,
+          "delayBetweenBatches": 4000
+        }
+      },
+      "id": "f2ae3b52-ed1e-4a01-b778-40731530825e",
+      "name": "Draft Email with Groq 120B",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        3600,
+        208
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 6000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {
+          "maxTokensToSample": 3500,
+          "temperature": 0.5
+        }
+      },
+      "id": "799dec71-e3ab-4b17-92e1-764e42968d13",
+      "name": "Groq GPT-OSS 120B",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        3600,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const S={};for(const r of $('Load Settings').all()){if(r.json.setting_key)S[r.json.setting_key]=r.json.setting_value;}\nlet n=$('Load Outreach History').all().filter(x=>x.json.job_url).length;\nconst review=Number(S.review_first_n||5);const auto=String(S.auto_send||'true')==='true';\nconst ctx=$('Build Contact Email').all().filter(x=>x.json.has_contact);\nconst out=[];\n$input.all().forEach((it,i)=>{const c=ctx[i]&&ctx[i].json;if(!c)return;let a;try{const t=String(it.json.text||'');const m=t.replace(/```json|```/g,'').match(/\\{[\\s\\S]*\\}/);a=JSON.parse(m?m[0]:t);}catch(e){return;}\nlet body=String(a.body||'').replace(/[\\u2014\\u2013]/g,',').trim();const subject=String(a.subject||'').replace(/[\\u2014\\u2013]/g,',').trim();\nif(!body||!subject||body.split(/\\s+/).length>150)return;\nif(/FIRSTNAME|\\[|\\{|\\}/.test(body+subject))return;\nif((body.match(/[^\\x00-\\x7F\\u2018\\u2019\\u201C\\u201D]/g)||[]).length>6)return;\nif(!c.contact_name)body=body.replace(/^Hi [^,\\n]{1,40},/,'Hi there,');\nbody+='\\n\\nPortfolio: https://www.behance.net/sannijude';\nif(S.loom_url)body+='\\nA 90-second hello: '+S.loom_url;\nbody+='\\n\\nIf this is not a fit, just say the word and I will not write again.\\n\\nWarmly,\\nJude Sanni';\nconst status=(auto&&n>=review)?'Approved':'Drafted';n++;\nout.push({json:{job_url:c.canonical_url,job_title:c.title,company:c.company,contact_name:c.contact_name,contact_email:c.contact_email,contact_title:c.contact_title,cv_variant:c.category==='Marketing Operations'?'MarketingOps':'Design',subject:subject,body:body,status:status,scheduled_at:new Date().toISOString(),created_at:new Date().toISOString(),source:c.source||'',contact_route:c.contact_route,company_domain:c.domain,application_url:c.application_url||c.canonical_url,proof_point:String(a.proof_point||'').slice(0,200),specific_hook:c.specific_hook||'',last_event:'Drafted by Job Radar'}});});\nreturn out;"
+      },
+      "id": "f4ad92e1-3919-4062-b1b5-f25bf96f7063",
+      "name": "Finalize Draft",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3840,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7O1BRbiQWzeCCRKb"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "job_url",
+              "keyValue": "={{ $json.job_url }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "job_url": "={{ $json.job_url }}",
+            "job_title": "={{ $json.job_title }}",
+            "company": "={{ $json.company }}",
+            "contact_name": "={{ $json.contact_name }}",
+            "contact_email": "={{ $json.contact_email }}",
+            "contact_title": "={{ $json.contact_title }}",
+            "cv_variant": "={{ $json.cv_variant }}",
+            "subject": "={{ $json.subject }}",
+            "body": "={{ $json.body }}",
+            "status": "={{ $json.status }}",
+            "scheduled_at": "={{ $json.scheduled_at }}",
+            "created_at": "={{ $json.created_at }}",
+            "source": "={{ $json.source }}",
+            "contact_route": "={{ $json.contact_route }}",
+            "company_domain": "={{ $json.company_domain }}",
+            "application_url": "={{ $json.application_url }}",
+            "proof_point": "={{ $json.proof_point }}",
+            "specific_hook": "={{ $json.specific_hook }}",
+            "last_event": "={{ $json.last_event }}"
+          },
+          "schema": [
+            {
+              "id": "job_url",
+              "displayName": "job_url",
+              "type": "string"
+            },
+            {
+              "id": "job_title",
+              "displayName": "job_title",
+              "type": "string"
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "type": "string"
+            },
+            {
+              "id": "contact_name",
+              "displayName": "contact_name",
+              "type": "string"
+            },
+            {
+              "id": "contact_email",
+              "displayName": "contact_email",
+              "type": "string"
+            },
+            {
+              "id": "contact_title",
+              "displayName": "contact_title",
+              "type": "string"
+            },
+            {
+              "id": "cv_variant",
+              "displayName": "cv_variant",
+              "type": "string"
+            },
+            {
+              "id": "subject",
+              "displayName": "subject",
+              "type": "string"
+            },
+            {
+              "id": "body",
+              "displayName": "body",
+              "type": "string"
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string"
+            },
+            {
+              "id": "scheduled_at",
+              "displayName": "scheduled_at",
+              "type": "date"
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "type": "date"
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "type": "string"
+            },
+            {
+              "id": "contact_route",
+              "displayName": "contact_route",
+              "type": "string"
+            },
+            {
+              "id": "company_domain",
+              "displayName": "company_domain",
+              "type": "string"
+            },
+            {
+              "id": "application_url",
+              "displayName": "application_url",
+              "type": "string"
+            },
+            {
+              "id": "proof_point",
+              "displayName": "proof_point",
+              "type": "string"
+            },
+            {
+              "id": "specific_hook",
+              "displayName": "specific_hook",
+              "type": "string"
+            },
+            {
+              "id": "last_event",
+              "displayName": "last_event",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "16b10d6b-e632-40c2-82c2-b86cf516e55c",
+      "name": "Save to Outreach Queue",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        4080,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "2WKKtv3JSbdoINiw"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "canonical_url",
+              "keyValue": "={{ $json.job_url }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "Queued"
+          },
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "85246e73-2f26-4288-b63d-4407004c75b1",
+      "name": "Mark Job Queued",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        4320,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "x0B9D8N2yDSgs9Cu"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "company": "={{ $json.company }}",
+            "job_title": "={{ $json.title }}",
+            "job_url": "={{ $json.canonical_url }}",
+            "reason": "={{ $json.reason }}",
+            "source": "={{ $json.source }}",
+            "created_at": "={{ $now.toISO() }}"
+          },
+          "schema": [
+            {
+              "id": "company",
+              "displayName": "company",
+              "type": "string"
+            },
+            {
+              "id": "job_title",
+              "displayName": "job_title",
+              "type": "string"
+            },
+            {
+              "id": "job_url",
+              "displayName": "job_url",
+              "type": "string"
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "type": "string"
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "type": "string"
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "type": "date"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d02aca15-c2ed-4b28-a5b8-7df35f6640ee",
+      "name": "Save Apply Via Form",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3600,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "2WKKtv3JSbdoINiw"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "canonical_url",
+              "keyValue": "={{ $json.job_url }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "Apply Via Form"
+          },
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d1127fc3-24c5-417e-afde-4e21c660c79c",
+      "name": "Mark Job Apply Via Form",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3840,
+        448
+      ]
+    }
+  ],
+  "connections": {
+    "Every 2 Hours": {
+      "main": [
+        [
+          {
+            "node": "Load Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Settings": {
+      "main": [
+        [
+          {
+            "node": "Load Outreach History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Run": {
+      "main": [
+        [
+          {
+            "node": "Load Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Outreach History": {
+      "main": [
+        [
+          {
+            "node": "Load Suppression",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Suppression": {
+      "main": [
+        [
+          {
+            "node": "Load Discovered Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Discovered Jobs": {
+      "main": [
+        [
+          {
+            "node": "Pick Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Jobs": {
+      "main": [
+        [
+          {
+            "node": "Classify Job with Groq",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Job with Groq": {
+      "main": [
+        [
+          {
+            "node": "Parse Classification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq GPT-OSS 20B": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Classify Job with Groq",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Extract People with Groq",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Classification": {
+      "main": [
+        [
+          {
+            "node": "Save Scored Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Scored Job": {
+      "main": [
+        [
+          {
+            "node": "Qualified for Outreach?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qualified for Outreach?": {
+      "main": [
+        [
+          {
+            "node": "Find Company Site",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Company Site": {
+      "main": [
+        [
+          {
+            "node": "Extract People with Groq",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract People with Groq": {
+      "main": [
+        [
+          {
+            "node": "Build Contact Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Contact Email": {
+      "main": [
+        [
+          {
+            "node": "Contact Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contact Found?": {
+      "main": [
+        [
+          {
+            "node": "Draft Email with Groq 120B",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Apply Via Form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Email with Groq 120B": {
+      "main": [
+        [
+          {
+            "node": "Finalize Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq GPT-OSS 120B": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Draft Email with Groq 120B",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalize Draft": {
+      "main": [
+        [
+          {
+            "node": "Save to Outreach Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Outreach Queue": {
+      "main": [
+        [
+          {
+            "node": "Mark Job Queued",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Apply Via Form": {
+      "main": [
+        [
+          {
+            "node": "Mark Job Apply Via Form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "nodeGroups": []
+}

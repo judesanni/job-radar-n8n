@@ -1,0 +1,458 @@
+{
+  "name": "Outreach 2 - Send Approved Emails",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/20 6-12 * * *"
+            }
+          ]
+        }
+      },
+      "id": "920b048f-64bd-469e-bffc-330c02941ba0",
+      "name": "Every 20 Minutes in Send Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        208,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "dqlT6kGAtDPipdRt"
+        },
+        "returnAll": true
+      },
+      "id": "8d87fc5e-7b44-4b89-8cb8-8359c3f57c44",
+      "name": "Load Settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        400
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {},
+      "id": "3ffe70b9-4897-4db8-a27d-59c78833fb7c",
+      "name": "Manual Run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        208,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7O1BRbiQWzeCCRKb"
+        },
+        "returnAll": true
+      },
+      "id": "4ca26b22-d3db-41ff-9d5c-b21e80aa16e6",
+      "name": "Load Outreach Queue",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        688,
+        400
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const S={};for(const r of $('Load Settings').all()){if(r.json.setting_key)S[r.json.setting_key]=r.json.setting_value;}\nif(String(S.sender_enabled)!=='true'||String(S.sending_paused)==='true')return [];\nconst tz=S.outreach_timezone||'Africa/Lagos';\nconst parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:tz,hour12:false,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));\nconst hour=Number(parts.hour)%24;const today=parts.year+'-'+parts.month+'-'+parts.day;\nconst h1=Number(String(S.outreach_send_window_start||'08:00').split(':')[0]);const h2=Number(String(S.outreach_send_window_end||'12:00').split(':')[0]);\nif(hour<h1||hour>=h2)return [];\nconst minC=Date.parse(S.queue_min_created||'')||0;\nconst rows=$('Load Outreach Queue').all().map(x=>x.json).filter(r=>r.job_url);\nconst dayOf=d=>{if(!d)return '';const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(d)).map(q=>[q.type,q.value]));return p.year+'-'+p.month+'-'+p.day;};\nconst sent=rows.filter(r=>r.status==='Sent');\nconst sentToday=sent.filter(r=>dayOf(r.sent_at)===today).length;\nif(sentToday>=Number(S.sender_daily_cap||10))return [];\nconst last=Math.max(0,...sent.map(r=>Date.parse(r.sent_at)||0));\nif(Date.now()-last<4*60000)return [];\nconst already=new Set(sent.map(r=>String(r.contact_email||'').toLowerCase()));\nconst next=rows.find(r=>r.status==='Approved'&&r.contact_email&&r.subject&&r.body&&(Date.parse(r.created_at)||0)>=minC&&!already.has(String(r.contact_email).toLowerCase()));\nif(!next)return [];\nreturn [{json:{...next,cv_folder_id:S.cv_folder_id||'1MFpR_PWN2WOaMfYZuR-JzhKXJ9156JhW',from_email:S.outreach_from_email||'judesannijs@gmail.com'}}];"
+      },
+      "id": "b4165810-0226-4232-a8c2-3af9b69fa771",
+      "name": "Pick Next Email to Send",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx=$('Pick Next Email to Send').first().json;const files=$input.all().map(x=>x.json);const f=files.find(x=>/\\.pdf$/i.test(x.name||''))||null;return [{json:{...ctx,cv_file_id:f?f.id:'',cv_file_name:f?f.name:''}}];"
+      },
+      "id": "b90658e8-58bc-4935-a77f-6dd6d10ddf62",
+      "name": "Choose CV File",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1408,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.cv_file_id }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a8d0d032-4788-4ac9-8f38-b4de01bce66b",
+      "name": "CV Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1648,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7O1BRbiQWzeCCRKb"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "job_url",
+              "keyValue": "={{ $('Choose CV File').first().json.job_url }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "schema": [
+            {
+              "displayName": "status",
+              "id": "status",
+              "type": "string"
+            },
+            {
+              "displayName": "sent_at",
+              "id": "sent_at",
+              "type": "date"
+            },
+            {
+              "displayName": "message_id",
+              "id": "message_id",
+              "type": "string"
+            },
+            {
+              "displayName": "thread_id",
+              "id": "thread_id",
+              "type": "string"
+            },
+            {
+              "displayName": "follow_up_due",
+              "id": "follow_up_due",
+              "type": "date"
+            },
+            {
+              "displayName": "last_event",
+              "id": "last_event",
+              "type": "string"
+            }
+          ],
+          "value": {
+            "follow_up_due": "={{ $now.plus({days: 7}).toISO() }}",
+            "last_event": "Sent by Outreach 2",
+            "message_id": "={{ $json.id }}",
+            "sent_at": "={{ $now.toISO() }}",
+            "status": "Sent",
+            "thread_id": "={{ $json.threadId }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "92940137-cecc-4ed4-93f3-328dc3d90c9d",
+      "name": "Mark Sent",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2608,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7O1BRbiQWzeCCRKb"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "job_url",
+              "keyValue": "={{ $json.job_url }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "Blocked",
+            "last_event": "Blocked: CV PDF not found in Drive folder"
+          },
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string"
+            },
+            {
+              "id": "last_event",
+              "displayName": "last_event",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "83811f90-d5f8-42a1-972d-3b9fdd483f1b",
+      "name": "Mark Blocked No CV",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1888,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "queryString": "={{ $json.cv_variant }}",
+        "limit": 10,
+        "filter": {
+          "folderId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "YOUR_GOOGLE_DRIVE_FOLDER_ID"
+          },
+          "whatToSearch": "files"
+        },
+        "options": {
+          "fields": [
+            "id",
+            "name",
+            "mimeType"
+          ]
+        }
+      },
+      "id": "102e9eae-b4b6-4c9a-8860-64a0fa17c40b",
+      "name": "Find CV in Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1168,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.cv_file_id }}"
+        },
+        "options": {
+          "binaryPropertyName": "cv"
+        }
+      },
+      "id": "2f42a56e-a998-4f3a-b221-872f7f645ecf",
+      "name": "Download CV PDF",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1888,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Choose CV File').first().json.contact_email }}",
+        "subject": "={{ $('Choose CV File').first().json.subject }}",
+        "emailType": "text",
+        "message": "={{ $('Choose CV File').first().json.body }}",
+        "options": {
+          "appendAttribution": false,
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "cv"
+              }
+            ]
+          },
+          "senderName": "Jude Sanni"
+        }
+      },
+      "id": "b46166c6-0c11-4ef7-b27f-344644513bdf",
+      "name": "Send Email with CV",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2128,
+        304
+      ],
+      "webhookId": "38f5e5d0-2269-46fb-8b5a-c55b739edfeb"
+    }
+  ],
+  "connections": {
+    "Load Settings": {
+      "main": [
+        [
+          {
+            "node": "Load Outreach Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Run": {
+      "main": [
+        [
+          {
+            "node": "Load Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Outreach Queue": {
+      "main": [
+        [
+          {
+            "node": "Pick Next Email to Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Choose CV File": {
+      "main": [
+        [
+          {
+            "node": "CV Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CV Found?": {
+      "main": [
+        [
+          {
+            "node": "Download CV PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Blocked No CV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Next Email to Send": {
+      "main": [
+        [
+          {
+            "node": "Find CV in Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find CV in Drive": {
+      "main": [
+        [
+          {
+            "node": "Choose CV File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download CV PDF": {
+      "main": [
+        [
+          {
+            "node": "Send Email with CV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email with CV": {
+      "main": [
+        [
+          {
+            "node": "Mark Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 20 Minutes in Send Hours": {
+      "main": [
+        [
+          {
+            "node": "Load Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "nodeGroups": []
+}
